@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>로또 브릭브레이커</title>
+  <style>
+    body { margin:0; background:#111; color:#fff; font-family:sans-serif; text-align:center;}
+    canvas { background:#000; display:block; margin:20px auto; }
+    #selectedNumbers { margin-top:15px; font-size:20px; font-weight:bold; }
+    #luckyNumber { margin-top:5px; font-size:18px; color:#ff0; }
+    button { margin:5px; padding:10px 20px; font-size:16px; cursor:pointer; }
+    /* 팝업 스타일 */
+    #popup {
+      position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+      background:rgba(255,255,0,0.9); color:#000; padding:20px 40px;
+      border-radius:12px; font-size:28px; font-weight:bold;
+      opacity:0; pointer-events:none; transition:opacity 0.5s;
+    }
+    #popup.show { opacity:1; }
+  </style>
+</head>
+<body>
+  <h1>로또 브릭브레이커</h1>
+  <canvas id="gameCanvas" width="480" height="320"></canvas>
+  <div>
+    <button id="startBtn">게임 시작</button>
+    <button id="resetBtn">게임 종료/초기화</button>
+  </div>
+  <div id="selectedNumbers">당첨 번호: </div>
+  <div id="luckyNumber"></div>
+  <div id="popup"></div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+let ballRadius = 8;
+let x, y, dx, dy;
+let paddleHeight = 10, paddleWidth = 75;
+let paddleX;
+let rightPressed = false, leftPressed = false;
+
+const brickRowCount = 3, brickColumnCount = 15;
+const brickWidth = 30, brickHeight = 20, brickPadding = 5;
+const brickOffsetTop = 30, brickOffsetLeft = 30;
+
+let bricks = [];
+let selectedNumbers = [];
+let spinning = true;
+let gameRunning = false;
+let luckyNumber = null;
+let animationId;
+
+// 벽돌 초기화
+function initBricks() {
+  bricks = [];
+  for(let c=0;c<brickColumnCount;c++) {
+    bricks[c] = [];
+    for(let r=0;r<brickRowCount;r++) {
+      bricks[c][r] = { x:0, y:0, status:1, number: Math.floor(Math.random()*45)+1, spinning:true };
+    }
+  }
+}
+
+// 이벤트 리스너
+document.addEventListener("keydown", keyDownHandler, false);
+document.addEventListener("keyup", keyUpHandler, false);
+document.addEventListener("mousemove", mouseMoveHandler, false);
+
+function keyDownHandler(e) {
+  if(e.key=="Right"||e.key=="ArrowRight") rightPressed = true;
+  else if(e.key=="Left"||e.key=="ArrowLeft") leftPressed = true;
+}
+function keyUpHandler(e) {
+  if(e.key=="Right"||e.key=="ArrowRight") rightPressed = false;
+  else if(e.key=="Left"||e.key=="ArrowLeft") leftPressed = false;
+}
+function mouseMoveHandler(e) {
+  const relX = e.clientX - canvas.offsetLeft;
+  if(relX > 0 && relX < canvas.width) paddleX = relX - paddleWidth/2;
+}
+
+// 팝업 표시
+function showPopup(msg) {
+  const popup = document.getElementById("popup");
+  popup.textContent = msg;
+  popup.classList.add("show");
+  setTimeout(()=>popup.classList.remove("show"), 1000);
+}
+
+// 벽돌 그리기
+function drawBricks() {
+  for(let c=0;c<brickColumnCount;c++) {
+    for(let r=0;r<brickRowCount;r++) {
+      const b = bricks[c][r];
+      if(b.status==1) {
+        const brickX = (c*(brickWidth+brickPadding))+brickOffsetLeft;
+        const brickY = (r*(brickHeight+brickPadding))+brickOffsetTop;
+        b.x=brickX; b.y=brickY;
+        ctx.beginPath();
+        ctx.rect(brickX, brickY, brickWidth, brickHeight);
+        ctx.fillStyle="#0095DD";
+        ctx.fill();
+        ctx.closePath();
+        ctx.fillStyle="#fff";
+        ctx.font="12px Arial";
+        let num = b.number;
+        if(b.spinning) num = Math.floor(Math.random()*45)+1;
+        ctx.fillText(num, brickX+7, brickY+14);
+      }
+    }
+  }
+}
+
+// 공, 패들
+function drawBall() {
+  ctx.beginPath();
+  ctx.arc(x,y,ballRadius,0,Math.PI*2);
+  ctx.fillStyle="#fff";
+  ctx.fill();
+  ctx.closePath();
+}
+function drawPaddle() {
+  ctx.beginPath();
+  ctx.rect(paddleX, canvas.height-paddleHeight, paddleWidth, paddleHeight);
+  ctx.fillStyle="#ff0";
+  ctx.fill();
+  ctx.closePath();
+}
+
+function collisionDetection() {
+  for(let c=0;c<brickColumnCount;c++) {
+    for(let r=0;r<brickRowCount;r++) {
+      let b = bricks[c][r];
+      if(b.status==1) {
+        if(x>b.x && x<b.x+brickWidth && y>b.y && y<b.y+brickHeight) {
+          dy = -dy;
+          b.status=0;
+          b.spinning=false;
+          let finalNum = Math.floor(Math.random()*45)+1;
+          b.number=finalNum;
+          if(selectedNumbers.length<6) {
+            selectedNumbers.push(finalNum);
+            showPopup(`번호 ${finalNum} 당첨!`);
+            updateSelectedNumbers();
+            if(selectedNumbers.length>=6 && !luckyNumber) {
+              luckyNumber = Math.floor(Math.random()*45)+1;
+              document.getElementById("luckyNumber").textContent = "행운 번호: " + luckyNumber;
+              spinning=false;
+              showPopup(`행운 번호: ${luckyNumber} 생성!`);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+function updateSelectedNumbers() {
+  document.getElementById("selectedNumbers").textContent = 
+    "당첨 번호: " + selectedNumbers.join(", ");
+}
+
+// 게임 루프
+function draw() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  drawBricks();
+  drawBall();
+  drawPaddle();
+  collisionDetection();
+
+  if(x+dx>canvas.width-ballRadius || x+dx<ballRadius) dx=-dx;
+  if(y+dy<ballRadius) dy=-dy;
+  else if(y+dy>canvas.height-ballRadius) {
+    if(x>paddleX && x<paddleX+paddleWidth) { dy=-dy; }
+    else { stopGame(); showPopup("패배! 게임 종료"); return; }
+  }
+  if(rightPressed && paddleX<canvas.width-paddleWidth) paddleX+=7;
+  else if(leftPressed && paddleX>0) paddleX-=7;
+
+  x+=dx; y+=dy;
+  animationId = requestAnimationFrame(draw);
+}
+
+// 게임 시작
+function startGame() {
+  if(gameRunning) return;
+  gameRunning = true;
+  x = canvas.width/2; y = canvas.height-30;
+  dx = 2; dy = -2;
+  paddleX = (canvas.width-paddleWidth)/2;
+  selectedNumbers = [];
+  luckyNumber = null;
+  document.getElementById("selectedNumbers").textContent = "당첨 번호: ";
+  document.getElementById("luckyNumber").textContent = "";
+  initBricks();
+  spinning = true;
+  draw();
+}
+
+// 게임 종료/초기화
+function stopGame() {
+  gameRunning = false;
+  cancelAnimationFrame(animationId);
+}
+
+document.getElementById("startBtn").addEventListener("click", startGame);
+document.getElementById("resetBtn").addEventListener("click", stopGame);
+</script>
+</body>
+</html>
